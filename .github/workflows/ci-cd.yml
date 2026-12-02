@@ -86,7 +86,8 @@ jobs:
           fi
 
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          export OVERALL_STATUS DETAIL_MSG TIMESTAMP
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          export OVERALL_STATUS DETAIL_MSG TIMESTAMP RUN_URL
           PAYLOAD=$(python3 -c '
           import json, os
           print(json.dumps([{
@@ -102,7 +103,7 @@ jobs:
               "repository": os.environ["GITHUB_REPOSITORY"],
               "run_id": os.environ["GITHUB_RUN_ID"],
               "run_number": os.environ["GITHUB_RUN_NUMBER"],
-              "run_url": f"{os.environ[\"GITHUB_SERVER_URL\"]}/{os.environ[\"GITHUB_REPOSITORY\"]}/actions/runs/{os.environ[\"GITHUB_RUN_ID\"]}",
+              "run_url": os.environ["RUN_URL"],
               "timestamp": os.environ["TIMESTAMP"],
           }]))
           ')
@@ -161,7 +162,8 @@ jobs:
           fi
 
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          export DEPLOY_MSG TIMESTAMP
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          export DEPLOY_MSG TIMESTAMP RUN_URL
           PAYLOAD=$(python3 -c '
           import json, os
           print(json.dumps([{
@@ -175,7 +177,7 @@ jobs:
               "repository": os.environ["GITHUB_REPOSITORY"],
               "run_id": os.environ["GITHUB_RUN_ID"],
               "run_number": os.environ["GITHUB_RUN_NUMBER"],
-              "run_url": f"{os.environ[\"GITHUB_SERVER_URL\"]}/{os.environ[\"GITHUB_REPOSITORY\"]}/actions/runs/{os.environ[\"GITHUB_RUN_ID\"]}",
+              "run_url": os.environ["RUN_URL"],
               "timestamp": os.environ["TIMESTAMP"],
           }]))
           ')
