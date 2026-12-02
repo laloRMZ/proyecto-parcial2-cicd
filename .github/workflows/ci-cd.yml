@@ -71,6 +71,7 @@ jobs:
           OPENOBSERVE_TOKEN: ${{ secrets.OPENOBSERVE_TOKEN }}
           BACKEND_RESULT: ${{ needs.test-backend.result }}
           E2E_RESULT: ${{ needs.test-frontend-e2e.result }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$OPENOBSERVE_URL" ] || [ -z "$OPENOBSERVE_TOKEN" ]; then
             echo "OPENOBSERVE_URL or OPENOBSERVE_TOKEN secret not set; skipping telemetry report."
@@ -78,25 +79,33 @@ jobs:
           fi
 
           OVERALL_STATUS="success"
+          DETAIL_MSG="CI EXITOSO: Todas las pruebas automatizadas aprobaron (pytest=${BACKEND_RESULT}, Playwright E2E=${E2E_RESULT}). Despliegue en AWS EC2 habilitado."
           if [ "$BACKEND_RESULT" != "success" ] || [ "$E2E_RESULT" != "success" ]; then
             OVERALL_STATUS="failure"
+            DETAIL_MSG="CI FALLIDO: Se detectaron errores en pruebas (pytest=${BACKEND_RESULT}, Playwright E2E=${E2E_RESULT}). Conexion SSH y despliegue en AWS EC2 BLOQUEADOS."
           fi
 
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          PAYLOAD=$(cat <<EOF
-          [{
-            "event_type": "ci_test_run",
-            "status": "$OVERALL_STATUS",
-            "backend_result": "$BACKEND_RESULT",
-            "e2e_result": "$E2E_RESULT",
-            "commit": "${{ github.sha }}",
-            "branch": "${{ github.ref_name }}",
-            "actor": "${{ github.actor }}",
-            "repository": "${{ github.repository }}",
-            "timestamp": "$TIMESTAMP"
-          }]
-          EOF
-          )
+          export OVERALL_STATUS DETAIL_MSG TIMESTAMP
+          PAYLOAD=$(python3 -c '
+          import json, os
+          print(json.dumps([{
+              "event_type": "ci_test_run",
+              "status": os.environ["OVERALL_STATUS"],
+              "message": os.environ["DETAIL_MSG"],
+              "backend_result": os.environ["BACKEND_RESULT"],
+              "e2e_result": os.environ["E2E_RESULT"],
+              "commit": os.environ["GITHUB_SHA"],
+              "commit_message": os.environ.get("COMMIT_MSG", "").splitlines()[0] if os.environ.get("COMMIT_MSG") else "",
+              "branch": os.environ["GITHUB_REF_NAME"],
+              "actor": os.environ["GITHUB_ACTOR"],
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_number": os.environ["GITHUB_RUN_NUMBER"],
+              "run_url": f"{os.environ[\"GITHUB_SERVER_URL\"]}/{os.environ[\"GITHUB_REPOSITORY\"]}/actions/runs/{os.environ[\"GITHUB_RUN_ID\"]}",
+              "timestamp": os.environ["TIMESTAMP"],
+          }]))
+          ')
 
           curl --fail --silent --show-error \
             -X POST "${OPENOBSERVE_URL%/}/api/default/ci_cd_events/_json" \
@@ -139,25 +148,37 @@ jobs:
           OPENOBSERVE_URL: ${{ secrets.OPENOBSERVE_URL }}
           OPENOBSERVE_TOKEN: ${{ secrets.OPENOBSERVE_TOKEN }}
           DEPLOY_STATUS: ${{ job.status }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$OPENOBSERVE_URL" ] || [ -z "$OPENOBSERVE_TOKEN" ]; then
             echo "OPENOBSERVE_URL or OPENOBSERVE_TOKEN secret not set; skipping deploy report."
             exit 0
           fi
 
+          DEPLOY_MSG="DESPLIEGUE EXITOSO en AWS EC2 (${{ github.ref_name }}): Contenedores Docker actualizados y en ejecucion tras aprobar pruebas."
+          if [ "$DEPLOY_STATUS" != "success" ]; then
+            DEPLOY_MSG="DESPLIEGUE FALLIDO en AWS EC2 (${{ github.ref_name }}): Estado=${DEPLOY_STATUS}. Revisar conexion SSH o Docker Compose."
+          fi
+
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          PAYLOAD=$(cat <<EOF
-          [{
-            "event_type": "ec2_deploy",
-            "status": "$DEPLOY_STATUS",
-            "commit": "${{ github.sha }}",
-            "branch": "${{ github.ref_name }}",
-            "actor": "${{ github.actor }}",
-            "repository": "${{ github.repository }}",
-            "timestamp": "$TIMESTAMP"
-          }]
-          EOF
-          )
+          export DEPLOY_MSG TIMESTAMP
+          PAYLOAD=$(python3 -c '
+          import json, os
+          print(json.dumps([{
+              "event_type": "ec2_deploy",
+              "status": os.environ["DEPLOY_STATUS"],
+              "message": os.environ["DEPLOY_MSG"],
+              "commit": os.environ["GITHUB_SHA"],
+              "commit_message": os.environ.get("COMMIT_MSG", "").splitlines()[0] if os.environ.get("COMMIT_MSG") else "",
+              "branch": os.environ["GITHUB_REF_NAME"],
+              "actor": os.environ["GITHUB_ACTOR"],
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_number": os.environ["GITHUB_RUN_NUMBER"],
+              "run_url": f"{os.environ[\"GITHUB_SERVER_URL\"]}/{os.environ[\"GITHUB_REPOSITORY\"]}/actions/runs/{os.environ[\"GITHUB_RUN_ID\"]}",
+              "timestamp": os.environ["TIMESTAMP"],
+          }]))
+          ')
 
           curl --fail --silent --show-error \
             -X POST "${OPENOBSERVE_URL%/}/api/default/ci_cd_events/_json" \

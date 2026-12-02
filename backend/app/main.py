@@ -116,12 +116,13 @@ async def metrics_and_logging_middleware(request: Request, call_next):
         return response
     except Exception:
         logger.exception(
-            "Unhandled exception during HTTP request",
-            extra={"extra_fields": {"endpoint": request.url.path, "method": request.method}},
+            f"Unhandled exception in {request.method} {request.url.path}",
+            extra={"endpoint": request.url.path, "method": request.method, "request_type": request.method},
         )
         raise
     finally:
         duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        timestamp_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         attrs = {
             "endpoint": request.url.path,
             "method": request.method,
@@ -133,15 +134,15 @@ async def metrics_and_logging_middleware(request: Request, call_next):
             telemetry["error_counter"].add(1, attrs)
 
         logger.info(
-            "HTTP request processed",
+            f"{request.method} {request.url.path} | statusCode={status_code} | response_time_ms={duration_ms}",
             extra={
-                "extra_fields": {
-                    "endpoint": request.url.path,
-                    "method": request.method,
-                    "statusCode": status_code,
-                    "duration_ms": duration_ms,
-                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                }
+                "endpoint": request.url.path,
+                "method": request.method,
+                "request_type": request.method,
+                "statusCode": status_code,
+                "response_time_ms": duration_ms,
+                "duration_ms": duration_ms,
+                "timestamp": timestamp_utc,
             },
         )
 
@@ -160,8 +161,14 @@ def login(payload: LoginRequest):
     user = database.authenticate_user(payload.username.strip(), payload.password)
     if not user:
         logger.warning(
-            "Failed login attempt",
-            extra={"extra_fields": {"username": payload.username.strip(), "statusCode": 401}},
+            f"Failed login attempt for username={payload.username.strip()} | statusCode=401",
+            extra={
+                "endpoint": "/api/auth/login",
+                "method": "POST",
+                "request_type": "POST",
+                "username": payload.username.strip(),
+                "statusCode": 401,
+            },
         )
         raise HTTPException(status_code=401, detail="Credenciales inválidas")
     token = create_access_token(user)
@@ -224,8 +231,13 @@ def delete_user(user_id: int, current_user: dict = Depends(get_current_user)):
 @app.get("/api/simulate-error")
 def simulate_error():
     logger.error(
-        "Simulated error endpoint triggered",
-        extra={"extra_fields": {"endpoint": "/api/simulate-error", "statusCode": 500}},
+        "Simulated error endpoint triggered: GET /api/simulate-error | statusCode=500",
+        extra={
+            "endpoint": "/api/simulate-error",
+            "method": "GET",
+            "request_type": "GET",
+            "statusCode": 500,
+        },
     )
     return JSONResponse(status_code=500, content={"detail": "Simulated server error for observability"})
 
