@@ -67,7 +67,7 @@ async function checkHealth() {
     const res = await fetch("/health");
     if (!res.ok) throw new Error("Healthcheck failed");
     const data = await res.json();
-    healthBadge.textContent = "Estado: ERROR_INTENCIONAL_UI";
+    healthBadge.textContent = `Estado: ${data.status.toUpperCase()}`;
     healthBadge.classList.add("ok");
     healthBadge.classList.remove("error");
   } catch {
