@@ -67,7 +67,7 @@ async function checkHealth() {
     const res = await fetch("/health");
     if (!res.ok) throw new Error("Healthcheck failed");
     const data = await res.json();
-    healthBadge.textContent = `Estado: ${data.status.toUpperCase()}`;
+    healthBadge.textContent = "Estado: FALLO_E2E_2";
     healthBadge.classList.add("ok");
     healthBadge.classList.remove("error");
   } catch {

@@ -239,7 +239,7 @@ def simulate_error():
             "statusCode": 500,
         },
     )
-    return JSONResponse(status_code=503, content={"detail": "Simulated server error for observability"})
+    return JSONResponse(status_code=500, content={"detail": "Simulated server error for observability"})
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
