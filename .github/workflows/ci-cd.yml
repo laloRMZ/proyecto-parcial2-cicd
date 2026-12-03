@@ -10,6 +10,10 @@ jobs:
   test-backend:
     name: Backend Tests (pytest)
     runs-on: ubuntu-latest
+    outputs:
+      summary: ${{ steps.run_pytest.outputs.summary }}
+      passed: ${{ steps.run_pytest.outputs.passed }}
+      failed: ${{ steps.run_pytest.outputs.failed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,11 +29,26 @@ jobs:
           pip install -r backend/requirements.txt
 
       - name: Run pytest suite
-        run: pytest -v tests/backend
+        id: run_pytest
+        run: |
+          set +e
+          pytest -q tests/backend | tee pytest_out.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          SUMMARY=$(grep -E "passed|failed|error" pytest_out.txt | tail -n 1 | tr -d '\r')
+          PASSED=$(echo "$SUMMARY" | grep -oE "[0-9]+ passed" | grep -oE "[0-9]+" || echo "0")
+          FAILED=$(echo "$SUMMARY" | grep -oE "[0-9]+ failed" | grep -oE "[0-9]+" || echo "0")
+          echo "summary=${SUMMARY:-exit_${EXIT_CODE}}" >> "$GITHUB_OUTPUT"
+          echo "passed=${PASSED:-0}" >> "$GITHUB_OUTPUT"
+          echo "failed=${FAILED:-0}" >> "$GITHUB_OUTPUT"
+          exit $EXIT_CODE
 
   test-frontend-e2e:
     name: Frontend & E2E Tests (Playwright)
     runs-on: ubuntu-latest
+    outputs:
+      summary: ${{ steps.run_pw.outputs.summary }}
+      passed: ${{ steps.run_pw.outputs.passed }}
+      failed: ${{ steps.run_pw.outputs.failed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,8 +75,19 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Run Playwright E2E tests
+        id: run_pw
         working-directory: tests/e2e
-        run: npx playwright test
+        run: |
+          set +e
+          npx playwright test --reporter=dot | tee pw_out.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          SUMMARY=$(grep -E "[0-9]+ (passed|failed)" pw_out.txt | tail -n 1 | xargs)
+          PASSED=$(echo "$SUMMARY" | grep -oE "[0-9]+ passed" | grep -oE "[0-9]+" || echo "0")
+          FAILED=$(echo "$SUMMARY" | grep -oE "[0-9]+ failed" | grep -oE "[0-9]+" || echo "0")
+          echo "summary=${SUMMARY:-exit_${EXIT_CODE}}" >> "$GITHUB_OUTPUT"
+          echo "passed=${PASSED:-0}" >> "$GITHUB_OUTPUT"
+          echo "failed=${FAILED:-0}" >> "$GITHUB_OUTPUT"
+          exit $EXIT_CODE
 
   notify-openobserve-ci:
     name: Report CI Results to OpenObserve
@@ -71,6 +101,12 @@ jobs:
           OPENOBSERVE_TOKEN: ${{ secrets.OPENOBSERVE_TOKEN }}
           BACKEND_RESULT: ${{ needs.test-backend.result }}
           E2E_RESULT: ${{ needs.test-frontend-e2e.result }}
+          PYTEST_SUMMARY: ${{ needs.test-backend.outputs.summary }}
+          PYTEST_PASSED: ${{ needs.test-backend.outputs.passed }}
+          PYTEST_FAILED: ${{ needs.test-backend.outputs.failed }}
+          E2E_SUMMARY: ${{ needs.test-frontend-e2e.outputs.summary }}
+          E2E_PASSED: ${{ needs.test-frontend-e2e.outputs.passed }}
+          E2E_FAILED: ${{ needs.test-frontend-e2e.outputs.failed }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "$OPENOBSERVE_URL" ] || [ -z "$OPENOBSERVE_TOKEN" ]; then
@@ -78,16 +114,20 @@ jobs:
             exit 0
           fi
 
+          TOTAL_PASSED=$(( ${PYTEST_PASSED:-0} + ${E2E_PASSED:-0} ))
+          TOTAL_FAILED=$(( ${PYTEST_FAILED:-0} + ${E2E_FAILED:-0} ))
+          TOTAL_TESTS=$(( TOTAL_PASSED + TOTAL_FAILED ))
+
           OVERALL_STATUS="success"
-          DETAIL_MSG="CI EXITOSO: Todas las pruebas automatizadas aprobaron (pytest=${BACKEND_RESULT}, Playwright E2E=${E2E_RESULT}). Despliegue en AWS EC2 habilitado."
+          DETAIL_MSG="CI EXITOSO (${TOTAL_PASSED}/${TOTAL_TESTS} pruebas aprobadas) | Backend pytest: ${PYTEST_SUMMARY} | Frontend Playwright: ${E2E_SUMMARY} | Despliegue en AWS EC2 habilitado."
           if [ "$BACKEND_RESULT" != "success" ] || [ "$E2E_RESULT" != "success" ]; then
             OVERALL_STATUS="failure"
-            DETAIL_MSG="CI FALLIDO: Se detectaron errores en pruebas (pytest=${BACKEND_RESULT}, Playwright E2E=${E2E_RESULT}). Conexion SSH y despliegue en AWS EC2 BLOQUEADOS."
+            DETAIL_MSG="CI FALLIDO (${TOTAL_PASSED} aprobadas, ${TOTAL_FAILED} fallidas de ${TOTAL_TESTS}) | Backend pytest: ${PYTEST_SUMMARY} (${BACKEND_RESULT}) | Frontend Playwright: ${E2E_SUMMARY} (${E2E_RESULT}) | Despliegue SSH en EC2 BLOQUEADO."
           fi
 
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          export OVERALL_STATUS DETAIL_MSG TIMESTAMP RUN_URL
+          export OVERALL_STATUS DETAIL_MSG TIMESTAMP RUN_URL TOTAL_TESTS TOTAL_PASSED TOTAL_FAILED
           PAYLOAD=$(python3 -c '
           import json, os
           print(json.dumps([{
@@ -96,6 +136,11 @@ jobs:
               "message": os.environ["DETAIL_MSG"],
               "backend_result": os.environ["BACKEND_RESULT"],
               "e2e_result": os.environ["E2E_RESULT"],
+              "pytest_summary": os.environ.get("PYTEST_SUMMARY", ""),
+              "e2e_summary": os.environ.get("E2E_SUMMARY", ""),
+              "total_tests": int(os.environ.get("TOTAL_TESTS", 0)),
+              "passed_tests": int(os.environ.get("TOTAL_PASSED", 0)),
+              "failed_tests": int(os.environ.get("TOTAL_FAILED", 0)),
               "commit": os.environ["GITHUB_SHA"],
               "commit_message": os.environ.get("COMMIT_MSG", "").splitlines()[0] if os.environ.get("COMMIT_MSG") else "",
               "branch": os.environ["GITHUB_REF_NAME"],
